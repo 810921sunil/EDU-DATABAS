@@ -295,6 +295,47 @@ def sync_progress_with_mysql(sqlite_conn, mysql_conn):
     except Exception as e:
         print(f"[!] Warning: Failed to sync progress from remote MySQL: {e}")
 
+def export_static_json():
+    if not os.path.exists(DB_NAME):
+        return
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    
+    # 1. Stats
+    cursor.execute("SELECT COUNT(*) FROM courses")
+    scraped = cursor.fetchone()[0]
+    cursor.execute("SELECT COUNT(*) FROM progress")
+    total = cursor.fetchone()[0]
+    stats = {
+        "total_scraped": scraped,
+        "total_catalog": total,
+        "is_syncing": False
+    }
+    os.makedirs('data', exist_ok=True)
+    with open('data/stats.json', 'w', encoding='utf-8') as f:
+        json.dump(stats, f, indent=2)
+        
+    # 2. Categories
+    cursor.execute("""
+        SELECT category, COUNT(*) as count 
+        FROM courses 
+        GROUP BY category 
+        ORDER BY count DESC
+    """)
+    categories = [{"name": r["category"], "count": r["count"]} for r in cursor.fetchall()]
+    with open('data/categories.json', 'w', encoding='utf-8') as f:
+        json.dump(categories, f, indent=2)
+        
+    # 3. Courses (All courses details)
+    cursor.execute("SELECT * FROM courses ORDER BY id")
+    courses = [dict(r) for r in cursor.fetchall()]
+    with open('data/courses.json', 'w', encoding='utf-8') as f:
+        json.dump(courses, f, indent=2)
+        
+    conn.close()
+    print("[*] Successfully exported static JSON database files to data/")
+
 def main():
     parser = argparse.ArgumentParser(description="MindLuster Course Details Scraper")
     parser.add_argument("--limit", type=int, default=None, help="Number of courses to scrape in this run")
@@ -398,6 +439,14 @@ def main():
         
     finally:
         conn.close()
+        
+        # Export static JSON database files for GitHub Pages
+        try:
+            print("[*] Generating static JSON database files for GitHub Pages...")
+            export_static_json()
+        except Exception as e:
+            print(f"Error exporting static JSON files: {e}")
+            
         elapsed = time.time() - start_time
         print(f"\nFinished run. Scraped {count} items in {elapsed:.2f} seconds.")
 

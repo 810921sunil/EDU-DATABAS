@@ -1,0 +1,90 @@
+[
+  {
+    "name": "Programming",
+    "count": 299
+  },
+  {
+    "name": "Business",
+    "count": 121
+  },
+  {
+    "name": "Graphic Design",
+    "count": 64
+  },
+  {
+    "name": "Languages",
+    "count": 59
+  },
+  {
+    "name": "Computer Softwares",
+    "count": 43
+  },
+  {
+    "name": "Computer Science",
+    "count": 41
+  },
+  {
+    "name": "Medical",
+    "count": 38
+  },
+  {
+    "name": "Languages in Arabic",
+    "count": 33
+  },
+  {
+    "name": "Soft Skills",
+    "count": 31
+  },
+  {
+    "name": "Drawing",
+    "count": 31
+  },
+  {
+    "name": "Marketing",
+    "count": 27
+  },
+  {
+    "name": "Engineering",
+    "count": 24
+  },
+  {
+    "name": "Photography",
+    "count": 20
+  },
+  {
+    "name": "Science",
+    "count": 16
+  },
+  {
+    "name": "Mobile Development",
+    "count": 16
+  },
+  {
+    "name": "Career Development",
+    "count": 14
+  },
+  {
+    "name": "Mathematics",
+    "count": 13
+  },
+  {
+    "name": "kitchen and Cooking",
+    "count": 11
+  },
+  {
+    "name": "woman and Beauty",
+    "count": 9
+  },
+  {
+    "name": "Music",
+    "count": 7
+  },
+  {
+    "name": "Real Estate",
+    "count": 5
+  },
+  {
+    "name": "Technology",
+    "count": 1
+  }
+]

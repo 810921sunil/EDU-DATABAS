@@ -2,7 +2,7 @@ from flask import Flask, jsonify, request, send_from_directory
 import sqlite3
 import os
 
-app = Flask(__name__, static_folder='static', static_url_path='')
+app = Flask(__name__, static_folder='.', static_url_path='')
 DB_NAME = "mindluster_data.db"
 
 def get_db_connection():
