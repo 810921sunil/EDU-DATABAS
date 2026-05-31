@@ -1,0 +1,8 @@
+{
+  "use_mysql": false,
+  "mysql_host": "your-mysql-host.com",
+  "mysql_user": "your_username",
+  "mysql_password": "your_password",
+  "mysql_database": "your_database_name",
+  "mysql_port": 3306
+}
