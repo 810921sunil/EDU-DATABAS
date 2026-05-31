@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Discover thousands of premium certified courses with video playlists, categories, and direct search features. Automatically synced in real time.">
+    <title>Certified Course Portal - Premium Learning Hub</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Custom Style Sheet -->
+    <link rel="stylesheet" href="index.css">
+</head>
+<body>
+    <!-- Ambient Background Glow Blobs -->
+    <div class="glow-blob glow-1"></div>
+    <div class="glow-blob glow-2"></div>
+    <div class="grid-overlay"></div>
+    
+    <div class="app-container">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="logo-icon">
+                    <i class="fa-solid fa-graduation-cap"></i>
+                </div>
+                <h2>EduHub<span>.</span></h2>
+            </div>
+            
+            <div class="section-label">My Library</div>
+            <nav class="library-list" style="margin-bottom: 24px; display: flex; flex-direction: column; gap: 8px;">
+                <button class="category-item" id="nav-bookmarks" data-category="Bookmarked">
+                    <i class="fa-solid fa-bookmark"></i>
+                    <span class="name">My Bookmarks</span>
+                    <span class="badge" id="bookmarks-badge-count">0</span>
+                </button>
+            </nav>
+            
+            <div class="section-label">Categories</div>
+            <nav class="categories-list" id="categories-container">
+                <button class="category-item active" data-category="All" id="cat-all">
+                    <i class="fa-solid fa-border-all"></i>
+                    <span class="name">All Courses</span>
+                    <span class="badge" id="total-badge-count">0</span>
+                </button>
+                <!-- Dynamically loaded category buttons -->
+            </nav>
+        </aside>
+
+        <!-- Main Dashboard View -->
+        <main class="main-content">
+            <!-- Top Navigation Bar -->
+            <header class="top-nav">
+                <div class="search-bar-wrapper">
+                    <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                    <input type="text" id="search-input" placeholder="Search courses by name, technology..." autocomplete="off">
+                    <button class="clear-search-btn" id="clear-search" style="display: none;">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+
+                <!-- Live Scraper Sync Panel -->
+                <div class="sync-panel" id="sync-panel-status">
+                    <div class="sync-info">
+                        <div class="sync-label">
+                            <span class="pulse-dot" id="sync-pulse"></span>
+                            <span id="sync-text">Database Synced</span>
+                        </div>
+                        <div class="sync-count" id="sync-progress-details">0 / 0</div>
+                    </div>
+                    <div class="progress-bar-bg">
+                        <div class="progress-bar-fill" id="sync-progress-bar" style="width: 0%;"></div>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Dashboard Hero Banner -->
+            <section class="hero-banner">
+                <div class="hero-text">
+                    <h1>Learn New Skills, <br>Gain Certificates for <span class="gradient-text">Free</span></h1>
+                    <p>Access high-quality tutorials and video workshops curated directly from professional databases.</p>
+                </div>
+                <div class="hero-stats">
+                    <div class="stat-card">
+                        <h3 id="stat-courses-count">0</h3>
+                        <p>Total Courses</p>
+                    </div>
+                    <div class="stat-card">
+                        <h3 id="stat-category-count">0</h3>
+                        <p>Tracks Available</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Courses Shelf -->
+            <section class="courses-shelf">
+                <div class="shelf-header">
+                    <h2 class="section-title"><span id="active-category-title">All Courses</span></h2>
+                    <div class="results-meta" id="results-meta-text">Showing 0 results</div>
+                </div>
+
+                <!-- Main Course Grid -->
+                <div class="course-grid" id="course-grid">
+                    <!-- Cards dynamically inserted here -->
+                </div>
+
+                <!-- Course Grid Loader -->
+                <div class="grid-loader" id="grid-loader" style="display: none;">
+                    <div class="spinner"></div>
+                </div>
+
+                <!-- Empty State -->
+                <div class="empty-state" id="empty-state" style="display: none;">
+                    <i class="fa-regular fa-folder-open"></i>
+                    <h3>No courses found</h3>
+                    <p>Try refining your search keyword or selecting a different learning track.</p>
+                </div>
+
+                <!-- Pagination Footer -->
+                <footer class="pagination-container" id="pagination-footer">
+                    <button class="pag-btn" id="prev-page" disabled>
+                        <i class="fa-solid fa-chevron-left"></i> Previous
+                    </button>
+                    <div class="page-numbers" id="page-numbers-container">
+                        <!-- Pages buttons -->
+                    </div>
+                    <button class="pag-btn" id="next-page" disabled>
+                        Next <i class="fa-solid fa-chevron-right"></i>
+                    </button>
+                </footer>
+            </section>
+        </main>
+    </div>
+
+    <!-- Course Video Detail Modal Overlay -->
+    <div class="modal-overlay" id="course-modal" style="display: none;">
+        <div class="modal-card">
+            <button class="modal-close-btn" id="close-modal">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+            <div class="modal-body-content">
+                <!-- Left: Video Panel -->
+                <div class="modal-video-panel">
+                    <div class="video-container">
+                        <iframe id="modal-video-iframe" src="" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+                    </div>
+                </div>
+                <!-- Right: Information Details -->
+                <div class="modal-info-panel">
+                    <div class="modal-header-meta">
+                        <span class="category-pill" id="modal-category">Programming</span>
+                        <div class="rating-box">
+                            <i class="fa-solid fa-star"></i>
+                            <span id="modal-rating">0.0</span>
+                            <span class="count" id="modal-rating-count">(0)</span>
+                        </div>
+                    </div>
+                    <h2 class="modal-title" id="modal-title">Course Title Placeholder</h2>
+                    
+                    <div class="quick-stats">
+                        <div class="quick-stat">
+                            <i class="fa-solid fa-circle-play"></i>
+                            <span id="modal-lessons-count">0 Lessons</span>
+                        </div>
+                        <div class="quick-stat">
+                            <i class="fa-solid fa-certificate"></i>
+                            <span>Free Certificate</span>
+                        </div>
+                    </div>
+                    
+                    <!-- Personal Progress Tracker -->
+                    <div class="personal-progress-section" id="modal-personal-progress-wrapper" style="display: none; margin-bottom: 8px;">
+                        <div class="progress-header" style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">
+                            <span>Your Progress</span>
+                            <span class="progress-percent" id="modal-progress-percent" style="color: var(--success);">0%</span>
+                        </div>
+                        <div class="progress-bar-bg" style="height: 6px; background-color: rgba(255, 255, 255, 0.05); border-radius: 10px; overflow: hidden;">
+                            <div class="progress-bar-fill" id="modal-progress-bar-fill" style="width: 0%; background: linear-gradient(135deg, #10b981 0%, #059669 100%); box-shadow: 0 0 8px rgba(16, 185, 129, 0.5);"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="description-section">
+                        <h4>Course Syllabus & Description</h4>
+                        <div class="description-text" id="modal-description">
+                            Course description text goes here...
+                        </div>
+                    </div>
+                    
+                    <!-- Syllabus / Lessons Checklist -->
+                    <div class="syllabus-section">
+                        <h4>Syllabus & Lessons Checklist</h4>
+                        <div class="syllabus-list" id="modal-syllabus-list">
+                            <!-- Dynamic checklist of lessons loaded here -->
+                        </div>
+                    </div>
+                    
+                    <div class="modal-action-footer">
+                        <a href="#" id="modal-external-link" target="_blank" class="action-btn primary-btn">
+                            <i class="fa-solid fa-arrow-up-right-from-square"></i> Open Original Course
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Script Entry -->
+    <script src="app.js"></script>
+</body>
+</html>
