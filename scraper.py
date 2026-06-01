@@ -95,6 +95,25 @@ def fetch_page(url):
             return "404"
         raise e
 
+def fetch_lesson_video_id(lesson_id, delay=0.15):
+    url = f"https://www.mindluster.com/lesson/{lesson_id}-video"
+    try:
+        time.sleep(delay)
+        html = fetch_page(url)
+        # Match youtube embed URL
+        match = re.search(r'youtube\.com/embed/([a-zA-Z0-9_-]+)', html)
+        if match:
+            return match.group(1)
+        match2 = re.search(r'youtube\.com/watch\?v=([a-zA-Z0-9_-]+)', html)
+        if match2:
+            return match2.group(1)
+        match3 = re.search(r'youtube\.com/vi/([a-zA-Z0-9_-]+)', html)
+        if match3:
+            return match3.group(1)
+    except Exception as e:
+        print(f"    -> [!] Error scraping lesson video ID for {lesson_id}: {e}")
+    return None
+
 def parse_course_html(html, course_id, default_url):
     # 1. Parse JSON-LD scripts
     scripts = re.findall(r'<script[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', html, re.DOTALL)
@@ -167,15 +186,20 @@ def parse_course_html(html, course_id, default_url):
 
     # Extract lessons count and individual lesson titles/urls
     lessons_list = []
-    a_tags = re.findall(r'(<a\s+[^>]*href=["\']https://www\.mindluster\.com/lesson/\d+-video["\'][^>]*>)', html)
-    for a_tag in a_tags:
+    a_tags = re.findall(r'(<a\s+[^>]*href=["\']https://www\.mindluster\.com/lesson/(\d+)-video["\'][^>]*>)', html)
+    print(f"  -> Scraping YouTube video IDs for {len(a_tags)} lessons...")
+    for a_tag, lesson_id in a_tags:
         title_match = re.search(r'title=["\']([^"\']+)["\']', a_tag)
         title_val = title_match.group(1) if title_match else "Lesson Video"
-        id_match = re.search(r'/lesson/(\d+)-video', a_tag)
-        lesson_id = id_match.group(1) if id_match else ""
+        
+        # Scrape video ID
+        video_id = fetch_lesson_video_id(lesson_id)
+        
         lessons_list.append({
+            'id': int(lesson_id) if lesson_id.isdigit() else None,
             'title': title_val,
-            'url': f"https://www.mindluster.com/lesson/{lesson_id}-video"
+            'url': f"https://www.mindluster.com/lesson/{lesson_id}-video",
+            'video_id': video_id
         })
 
     lessons_count = len(lessons_list)
@@ -295,6 +319,28 @@ def sync_progress_with_mysql(sqlite_conn, mysql_conn):
     except Exception as e:
         print(f"[!] Warning: Failed to sync progress from remote MySQL: {e}")
 
+def export_stats_only(is_syncing=True):
+    if not os.path.exists(DB_NAME):
+        return
+    try:
+        conn = sqlite3.connect(DB_NAME)
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) FROM courses")
+        scraped = cursor.fetchone()[0]
+        cursor.execute("SELECT COUNT(*) FROM progress")
+        total = cursor.fetchone()[0]
+        stats = {
+            "total_scraped": scraped,
+            "total_catalog": total,
+            "is_syncing": is_syncing
+        }
+        os.makedirs('data', exist_ok=True)
+        with open('data/stats.json', 'w', encoding='utf-8') as f:
+            json.dump(stats, f, indent=2)
+        conn.close()
+    except Exception as e:
+        print(f"Error exporting live stats: {e}")
+
 def export_static_json():
     if not os.path.exists(DB_NAME):
         return
@@ -390,6 +436,9 @@ def main():
     count = 0
     start_time = time.time()
     
+    # Mark status as syncing in stats.json
+    export_stats_only(is_syncing=True)
+    
     try:
         for course_id, url in to_scrape:
             count += 1
@@ -418,6 +467,9 @@ def main():
                 # Update progress
                 cursor.execute("UPDATE progress SET status = 'completed', error = NULL WHERE id = ?", (course_id,))
                 conn.commit()
+                
+                # Export live stats to JSON
+                export_stats_only(is_syncing=True)
                 
                 # Sync to MySQL if enabled
                 if mysql_conn:

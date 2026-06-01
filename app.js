@@ -56,6 +56,9 @@ document.addEventListener('DOMContentLoaded', () => {
     loadStaticDatabase();
 });
 
+let syncIntervalId = null;
+let wasSyncing = false;
+
 // Load static database files
 async function loadStaticDatabase() {
     elements.courseGrid.style.opacity = '0.4';
@@ -64,35 +67,116 @@ async function loadStaticDatabase() {
     elements.paginationFooter.style.display = 'none';
 
     try {
-        // 1. Fetch stats
-        const statsRes = await fetch('data/stats.json');
-        const stats = await statsRes.json();
+        // 1. Fetch and update stats / sync status
+        await updateSyncStatus();
         
-        elements.syncProgressBar.style.width = '100%';
-        elements.syncProgressDetails.textContent = `${stats.total_scraped.toLocaleString()} / ${stats.total_catalog.toLocaleString()}`;
-        elements.statCoursesCount.textContent = stats.total_scraped.toLocaleString();
-        elements.syncPulse.className = 'pulse-dot';
-        elements.syncText.textContent = 'Database Synced';
-        
-        // 2. Fetch categories
-        const catRes = await fetch('data/categories.json');
-        const categories = await catRes.json();
-        renderCategoriesUI(categories);
-        
-        // 3. Fetch courses
-        const coursesRes = await fetch('data/courses.json');
-        allCourses = await coursesRes.json();
-        
-        // Render initial view
-        filterAndRenderCourses();
+        // 2. Load categories and courses
+        await loadCoursesAndCategories();
         
     } catch (err) {
-        console.error('Error loading static database files:', err);
+        console.error('Error loading database files:', err);
         elements.gridLoader.style.display = 'none';
         elements.courseGrid.style.opacity = '1';
         elements.emptyState.style.display = 'block';
         elements.emptyState.querySelector('h3').textContent = "Failed to load database";
         elements.emptyState.querySelector('p').textContent = "Please make sure the scraper has run and generated data files.";
+    }
+}
+
+// Fetch stats, calculate percentage, set pulsing style and poll if syncing
+async function updateSyncStatus() {
+    try {
+        let stats = null;
+        
+        // Try loading live stats from backend API if running
+        try {
+            const apiRes = await fetch('/api/stats');
+            if (apiRes.ok) {
+                stats = await apiRes.json();
+            }
+        } catch (e) {
+            // Ignore API fetch error, fallback to stats.json
+        }
+        
+        if (!stats) {
+            const statsRes = await fetch('data/stats.json');
+            stats = await statsRes.json();
+        }
+        
+        const scraped = stats.total_scraped || 0;
+        const total = stats.total_catalog || 0;
+        const percent = total > 0 ? Math.min(100, (scraped / total) * 100) : 0;
+        
+        elements.syncProgressBar.style.width = `${percent}%`;
+        elements.syncProgressDetails.textContent = `${scraped.toLocaleString()} / ${total.toLocaleString()} (${percent.toFixed(1)}%)`;
+        elements.statCoursesCount.textContent = scraped.toLocaleString();
+        
+        const isSyncing = stats.is_syncing || (scraped < total);
+        
+        if (isSyncing) {
+            wasSyncing = true;
+            elements.syncPulse.classList.add('syncing');
+            elements.syncText.textContent = `Syncing... (${percent.toFixed(1)}%)`;
+            
+            if (!syncIntervalId) {
+                syncIntervalId = setInterval(updateSyncStatus, 5000);
+            }
+        } else {
+            elements.syncPulse.classList.remove('syncing');
+            elements.syncText.textContent = 'Database Synced';
+            
+            if (syncIntervalId) {
+                clearInterval(syncIntervalId);
+                syncIntervalId = null;
+            }
+            
+            // If it was syncing and now finished, reload to fetch all completed courses
+            if (wasSyncing) {
+                wasSyncing = false;
+                await loadCoursesAndCategories();
+            }
+        }
+    } catch (err) {
+        console.error('Error fetching syncing status:', err);
+    }
+}
+
+// Load courses and categories (API endpoints first, then static json)
+async function loadCoursesAndCategories() {
+    try {
+        let categories = null;
+        let courses = null;
+        
+        // Try loading live dataset from Flask backend
+        try {
+            const catRes = await fetch('/api/categories');
+            if (catRes.ok) {
+                categories = await catRes.json();
+            }
+            const coursesRes = await fetch('/api/courses?limit=100000');
+            if (coursesRes.ok) {
+                const data = await coursesRes.json();
+                courses = data.courses;
+            }
+        } catch (e) {
+            // Ignore API fetch error, fallback to static JSON files
+        }
+        
+        if (!categories) {
+            const catRes = await fetch('data/categories.json');
+            categories = await catRes.json();
+        }
+        if (!courses) {
+            const coursesRes = await fetch('data/courses.json');
+            courses = await coursesRes.json();
+        }
+        
+        allCourses = courses;
+        renderCategoriesUI(categories);
+        filterAndRenderCourses();
+    } catch (err) {
+        console.error('Error loading courses and categories:', err);
+        throw err;
     }
 }
 
@@ -343,9 +427,25 @@ function renderCourseGrid(courses) {
 }
 
 // Open Overlay Detailed Course Modal locally
-function openCourseModal(courseId) {
-    const course = allCourses.find(c => Number(c.id) === Number(courseId));
+async function openCourseModal(courseId) {
+    let course = allCourses.find(c => Number(c.id) === Number(courseId));
     if (!course) return;
+    
+    // Try fetching full details (with lessons_json) from the API on-demand
+    try {
+        const detailRes = await fetch(`/api/course/${courseId}`);
+        if (detailRes.ok) {
+            const fullCourse = await detailRes.json();
+            // Merge full details back into in-memory array
+            const index = allCourses.findIndex(c => Number(c.id) === Number(courseId));
+            if (index !== -1) {
+                allCourses[index] = fullCourse;
+            }
+            course = fullCourse;
+        }
+    } catch (e) {
+        // Ignore and fallback to already loaded in-memory course (e.g. on GitHub Pages)
+    }
     
     // Populate modal data
     elements.modalTitle.textContent = course.title;
@@ -356,21 +456,6 @@ function openCourseModal(courseId) {
     elements.modalDescription.textContent = course.description || 'No description available for this course.';
     elements.modalExternalLink.setAttribute('href', course.url);
     
-    // Handle Video Player embed
-    if (course.youtube_embed_url) {
-        elements.modalVideoIframe.src = course.youtube_embed_url;
-        elements.modalVideoIframe.style.display = 'block';
-    } else {
-        const searchSlug = encodeURIComponent(course.title + ' tutorial');
-        elements.modalVideoIframe.src = `https://www.youtube.com/embed?listType=search&list=${searchSlug}`;
-        elements.modalVideoIframe.style.display = 'block';
-    }
-    
-    // Syllabus Checklist & Personal Progress Tracker
-    const totalLessons = course.lessons_count || 0;
-    const syllabusList = document.getElementById('modal-syllabus-list');
-    const progressWrapper = document.getElementById('modal-personal-progress-wrapper');
-    
     // Dynamic parsed lessons from database
     let parsedLessons = [];
     if (course.lessons_json) {
@@ -380,6 +465,23 @@ function openCourseModal(courseId) {
             console.error("Error parsing lessons_json:", e);
         }
     }
+
+    // Handle Video Player embed
+    if (course.youtube_embed_url) {
+        elements.modalVideoIframe.src = course.youtube_embed_url;
+        elements.modalVideoIframe.style.display = 'block';
+    } else if (parsedLessons && parsedLessons.length > 0 && parsedLessons[0].video_id) {
+        elements.modalVideoIframe.src = `https://www.youtube.com/embed/${parsedLessons[0].video_id}`;
+        elements.modalVideoIframe.style.display = 'block';
+    } else {
+        elements.modalVideoIframe.src = '';
+        elements.modalVideoIframe.style.display = 'none';
+    }
+    
+    // Syllabus Checklist & Personal Progress Tracker
+    const totalLessons = course.lessons_count || 0;
+    const syllabusList = document.getElementById('modal-syllabus-list');
+    const progressWrapper = document.getElementById('modal-personal-progress-wrapper');
     
     if (totalLessons > 0) {
         progressWrapper.style.display = 'block';
@@ -395,6 +497,18 @@ function openCourseModal(courseId) {
             const hasLessonData = parsedLessons && parsedLessons[i];
             const lessonTitle = hasLessonData ? parsedLessons[i].title : `Lesson ${i + 1}: Video Lecture`;
             const lessonUrl = hasLessonData ? parsedLessons[i].url : course.url;
+            
+            // Extract lesson ID and pre-scraped video_id
+            let lessonId = null;
+            if (hasLessonData && parsedLessons[i].id) {
+                lessonId = parsedLessons[i].id;
+            } else if (lessonUrl) {
+                const idMatch = lessonUrl.match(/\/lesson\/(\d+)-video/);
+                if (idMatch) {
+                    lessonId = parseInt(idMatch[1]);
+                }
+            }
+            const preScrapedVideoId = hasLessonData && parsedLessons[i].video_id ? parsedLessons[i].video_id : null;
             
             item.innerHTML = `
                 <label class="checkbox-container">
@@ -417,12 +531,42 @@ function openCourseModal(courseId) {
             // Play lesson on-site
             const playBtn = item.querySelector('.lesson-play-btn');
             if (playBtn) {
-                playBtn.addEventListener('click', () => {
+                playBtn.addEventListener('click', async () => {
                     syllabusList.querySelectorAll('.syllabus-item').forEach(s => s.classList.remove('playing'));
                     item.classList.add('playing');
                     
-                    const searchSlug = encodeURIComponent(lessonTitle);
-                    elements.modalVideoIframe.src = `https://www.youtube.com/embed?listType=search&list=${searchSlug}&autoplay=1`;
+                    // 1. Play pre-scraped video instantly if present
+                    if (preScrapedVideoId) {
+                        elements.modalVideoIframe.src = `https://www.youtube.com/embed/${preScrapedVideoId}?autoplay=1`;
+                        elements.modalVideoIframe.style.display = 'block';
+                        return;
+                    }
+                    
+                    // 2. Play using Flask API resolver if lessonId is present
+                    if (lessonId) {
+                        const playIcon = playBtn.querySelector('i');
+                        const originalClass = playIcon.className;
+                        playIcon.className = 'fa-solid fa-spinner fa-spin';
+                        
+                        try {
+                            const apiRes = await fetch(`/api/lesson_video/${lessonId}`);
+                            if (apiRes.ok) {
+                                const data = await apiRes.json();
+                                if (data.video_id) {
+                                    elements.modalVideoIframe.src = `https://www.youtube.com/embed/${data.video_id}?autoplay=1`;
+                                    elements.modalVideoIframe.style.display = 'block';
+                                    playIcon.className = originalClass;
+                                    return;
+                                }
+                            }
+                        } catch (e) {
+                            console.warn("Dynamic video ID lookup failed:", e);
+                        }
+                        playIcon.className = originalClass;
+                    }
+                    
+                    // 3. Fallback: Open original lesson in a new tab if running purely statically
+                    window.open(lessonUrl, '_blank');
                 });
             }
             

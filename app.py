@@ -27,6 +27,7 @@ def get_stats():
         return jsonify({
             'total_scraped': 0,
             'total_catalog': 0,
+            'is_syncing': False,
             'status': 'no_db'
         })
         
@@ -50,7 +51,16 @@ def get_stats():
         cursor.execute("SELECT COUNT(*) FROM progress WHERE status = 'pending'")
         pending = cursor.fetchone()[0]
         
-        is_running = pending > 0
+        # Read is_syncing status from stats.json (which is written by the scraper in real-time)
+        is_syncing = False
+        if os.path.exists('data/stats.json'):
+            try:
+                import json
+                with open('data/stats.json', 'r') as f:
+                    stats_data = json.load(f)
+                    is_syncing = stats_data.get('is_syncing', False)
+            except Exception:
+                pass
         
         return jsonify({
             'total_scraped': total_scraped,
@@ -58,7 +68,7 @@ def get_stats():
             'completed': completed,
             'failed': failed,
             'pending': pending,
-            'is_syncing': is_running,
+            'is_syncing': is_syncing,
             'status': 'active'
         })
     except Exception as e:
@@ -161,6 +171,20 @@ def get_courses():
     finally:
         conn.close()
 
+def parse_lessons_only(html):
+    import re
+    lessons_list = []
+    a_tags = re.findall(r'(<a\s+[^>]*href=["\']https://www\.mindluster\.com/lesson/(\d+)-video["\'][^>]*>)', html)
+    for a_tag, lesson_id in a_tags:
+        title_match = re.search(r'title=["\']([^"\']+)["\']', a_tag)
+        title_val = title_match.group(1) if title_match else "Lesson Video"
+        lessons_list.append({
+            'id': int(lesson_id),
+            'title': title_val,
+            'url': f"https://www.mindluster.com/lesson/{lesson_id}-video"
+        })
+    return lessons_list
+
 @app.route('/api/course/<int:course_id>')
 def get_course(course_id):
     if not os.path.exists(DB_NAME):
@@ -179,7 +203,101 @@ def get_course(course_id):
         if not row:
             return jsonify({'error': 'Course not found'}), 404
             
-        return jsonify(dict(row))
+        course_data = dict(row)
+        
+        # Resolve lessons details on-the-fly if missing in DB
+        if not course_data.get('lessons_json'):
+            try:
+                # Import fetch_page dynamically to avoid circular reference
+                from scraper import fetch_page
+                url = course_data['url']
+                html = fetch_page(url)
+                if html != "404":
+                    lessons_list = parse_lessons_only(html)
+                    import json
+                    lessons_json = json.dumps(lessons_list) if lessons_list else None
+                    lessons_count = len(lessons_list)
+                    
+                    cursor.execute("""
+                        UPDATE courses 
+                        SET lessons_json = ?, lessons_count = ?
+                        WHERE id = ?
+                    """, (lessons_json, lessons_count, course_id))
+                    conn.commit()
+                    
+                    course_data['lessons_json'] = lessons_json
+                    course_data['lessons_count'] = lessons_count
+            except Exception as e:
+                print(f"Error resolving course lessons on-the-fly: {e}")
+                
+        return jsonify(course_data)
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+    finally:
+        conn.close()
+
+def init_lesson_videos_db():
+    conn = sqlite3.connect(DB_NAME)
+    cursor = conn.cursor()
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS lesson_videos (
+        lesson_id INTEGER PRIMARY KEY,
+        video_id TEXT,
+        resolved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    conn.commit()
+    conn.close()
+
+init_lesson_videos_db()
+
+@app.route('/api/lesson_video/<int:lesson_id>')
+def get_lesson_video(lesson_id):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        # Check cache
+        cursor.execute("SELECT video_id FROM lesson_videos WHERE lesson_id = ?", (lesson_id,))
+        row = cursor.fetchone()
+        if row:
+            return jsonify({'lesson_id': lesson_id, 'video_id': row['video_id'], 'embed_url': f"https://www.youtube.com/embed/{row['video_id']}"})
+        
+        # Scrape and resolve live
+        url = f"https://www.mindluster.com/lesson/{lesson_id}-video"
+        import urllib.request
+        import re
+        
+        req = urllib.request.Request(
+            url,
+            headers={
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+            }
+        )
+        with urllib.request.urlopen(req, timeout=10) as response:
+            html = response.read().decode('utf-8', errors='ignore')
+            
+        # Match youtube embed URL
+        match = re.search(r'youtube\.com/embed/([a-zA-Z0-9_-]+)', html)
+        video_id = None
+        if match:
+            video_id = match.group(1)
+        else:
+            match2 = re.search(r'youtube\.com/watch\?v=([a-zA-Z0-9_-]+)', html)
+            if match2:
+                video_id = match2.group(1)
+            else:
+                match3 = re.search(r'youtube\.com/vi/([a-zA-Z0-9_-]+)', html)
+                if match3:
+                    video_id = match3.group(1)
+                    
+        if video_id:
+            # Cache it
+            cursor.execute("INSERT OR REPLACE INTO lesson_videos (lesson_id, video_id) VALUES (?, ?)", (lesson_id, video_id))
+            conn.commit()
+            return jsonify({'lesson_id': lesson_id, 'video_id': video_id, 'embed_url': f"https://www.youtube.com/embed/{video_id}"})
+            
+        return jsonify({'error': 'YouTube video embed not found'}), 404
+        
     except Exception as e:
         return jsonify({'error': str(e)}), 500
     finally:
